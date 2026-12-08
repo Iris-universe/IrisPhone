@@ -62,9 +62,10 @@ def battery(folder):
     level = load_plist(os.path.join(folder, "level.plist"))
     dev = load_plist(os.path.join(folder, "device.plist"))
 
+    # Recent iOS only fills these inside BatteryData.
     design = num(g, "DesignCapacity") or num(bd, "DesignCapacity")
-    nominal = num(g, "NominalChargeCapacity")
-    raw_max = num(g, "AppleRawMaxCapacity")
+    nominal = num(g, "NominalChargeCapacity") or num(bd, "NominalChargeCapacity")
+    raw_max = num(g, "AppleRawMaxCapacity") or num(bd, "AppleRawMaxCapacity", "FullChargeCapacity")
     pct_apple = num(bd, "MaximumCapacityPercent")  # iPhone 15+ / recent iOS: what Settings shows
     cycles = num(g, "CycleCount") or num(bd, "CycleCount")
     temp = num(g, "Temperature")
@@ -80,6 +81,7 @@ def battery(folder):
         health = float(pct_apple)
     elif design and (nominal or raw_max):
         health = 100.0 * (nominal or raw_max) / design
+    raw_pct = 100.0 * raw_max / design if design and raw_max else None
 
     name = dev.get("DeviceName", "")
     model = dev.get("ProductType", "")
@@ -90,6 +92,10 @@ def battery(folder):
          "as shown by Apple" if pct_apple else "full charge / design capacity")
     line("Full charge", f"{nominal or raw_max} mAh" if (nominal or raw_max) else None,
          f"design: {design} mAh" if design else "")
+    if raw_pct is not None and nominal and abs(raw_pct - (health or 0)) > 2:
+        line("Raw max capacity", f"{raw_max} mAh ({raw_pct:.0f} %)", "gauge estimate before iOS corrections")
+    boot_v = num(g, "BootVoltage")
+    line("Voltage at last boot", f"{boot_v / 1000:.2f} V" if boot_v else None)
     line("Charge cycles", cycles)
     line("Current charge", f"{charge} %" if charge is not None else None)
     state = []
@@ -170,7 +176,22 @@ SENSORS = {
 }
 
 
+# "Boot faults:" codes of ResetCounter reports (why the phone restarted).
+BOOT_FAULTS = [
+    (r"uvlo|\buv\b", "power: the battery voltage collapsed (undervoltage) and the phone cut out"),
+    (r"btn_rst|btn_seq_reset", "forced restart with the buttons"),
+    (r"wdog", "hardware watchdog: the phone froze and the chip reset it"),
+    (r"thermal|therm", "thermal: overheated"),
+]
+
+
 def explain(text):
+    m = re.search(r"Boot faults:\s*(.+)", text)
+    if m:
+        faults = m.group(1)
+        for pat, meaning in BOOT_FAULTS:
+            if re.search(pat, faults, re.IGNORECASE):
+                return meaning
     m = re.search(r"missing sensor\(s\):\s*([A-Za-z0-9 ,]+)", text, re.IGNORECASE)
     if m:
         names = [n for n in re.split(r"[ ,]+", m.group(1).strip()) if n]
@@ -215,11 +236,31 @@ def read_report(path):
 
 
 def first_line(text):
+    m = re.search(r"Boot faults:\s*(.+)", str(text))
+    if m:
+        return "Boot faults: " + m.group(1).strip()[:140]
     for l in str(text).splitlines():
         l = l.strip().strip('"')
         if l:
             return l[:160]
     return ""
+
+
+def parse_time(s):
+    try:
+        return datetime.strptime(str(s)[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def low_battery_times(folder):
+    out = []
+    for root, _, files in os.walk(folder):
+        for f in files:
+            m = re.match(r"LowBatteryLog-(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})", f)
+            if m:
+                out.append(datetime.strptime(f"{m.group(1)} {m.group(2)}:{m.group(3)}:{m.group(4)}", "%Y-%m-%d %H:%M:%S"))
+    return out
 
 
 def panics(folder, count):
@@ -252,6 +293,19 @@ def panics(folder, count):
         cause = explain(text)
         tally[cause] = tally.get(cause, 0) + 1
     print()
+    lows = low_battery_times(folder)
+    after_low = 0
+    for when, _, _, _ in reports:
+        t = parse_time(when)
+        if t and any(0 <= (t - l).total_seconds() <= 600 for l in lows):
+            after_low += 1
+    if lows:
+        print(f"{len(lows)} low-battery log(s); {after_low} of the {len(reports)} restarts came within 10 minutes of one.")
+        if after_low * 2 >= len(reports):
+            print("Conclusion: the phone restarts when the battery runs low. A worn battery can't hold the voltage "
+                  "under load: replace the battery (check `irisphone battery`).")
+            print(f"\nFull reports: {folder}")
+            return 0
     known = {k: v for k, v in tally.items() if k}
     if known:
         top = max(known, key=known.get)
