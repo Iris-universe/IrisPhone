@@ -108,6 +108,19 @@ enum Cmd {
         #[arg(long)]
         bundle_id: Option<String>,
     },
+    /// Battery health: max capacity, cycles, temperature, voltage, and what they mean
+    #[command(alias = "batterie")]
+    Battery {
+        /// Print the full battery gauge data (plist) instead of the summary
+        #[arg(long)]
+        raw: bool,
+    },
+    /// Why the iPhone crashed or restarted: reads its kernel panic reports and explains them
+    Panics {
+        /// How many reports to show (most recent first)
+        #[arg(default_value_t = 10)]
+        count: u32,
+    },
     /// List iPhones connected by USB
     Devices,
     /// Pair the iPhone with this computer ("Trust This Computer")
@@ -288,7 +301,12 @@ fn run(cli: Cli) -> Result<i32> {
             ops::ensure_usb(&host)?;
             return host.run(&["uninstall", &b]);
         }
+        Cmd::Battery { raw } => return print_diag(ops::battery(&host, raw)?),
+        Cmd::Panics { count } => return print_diag(ops::panics(&host, count)?),
         Cmd::Devices => {
+            if let Some(msg) = ops::recovery_advice() {
+                ui::warn(&msg);
+            }
             ops::ensure_usb(&host)?;
             return host.run(&["devices"]);
         }
@@ -325,4 +343,14 @@ fn run(cli: Cli) -> Result<i32> {
         Cmd::Mcp => mcp::serve().context("MCP server")?,
     }
     Ok(0)
+}
+
+/// Diagnostics print their report on stdout; errors (no iPhone, recovery mode) on stderr.
+fn print_diag(c: host::Captured) -> Result<i32> {
+    if c.ok() {
+        print!("{}", c.output);
+    } else {
+        ui::fail(c.output.trim());
+    }
+    Ok(if c.ok() { 0 } else { 1 })
 }

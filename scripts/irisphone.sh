@@ -24,6 +24,11 @@ load_swift_env() {
     fi
 }
 
+need_device() {
+    [ -n "$(idevice_id -l 2>/dev/null | head -1)" ] \
+        || die "no iPhone found. Plug it in with a cable, unlock it and tap 'Trust' (irisphone pair)."
+}
+
 need_tools() {
     load_swift_env
     command -v swift >/dev/null || die "Swift not found. Run: irisphone setup"
@@ -164,6 +169,29 @@ case "$cmd" in
             timeout "$seconds" idevicesyslog --no-colors --process "$process" || true
         fi
         ;;
+    battery)
+        # battery [--raw]: health, cycles, temperature... read from the battery gauge (no app needed).
+        command -v idevicediagnostics >/dev/null || die "idevicediagnostics missing. Run: irisphone setup"
+        need_device
+        tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+        idevicediagnostics ioregentry AppleSmartBattery > "$tmp/gauge.plist" 2>"$tmp/err" \
+            || die "could not read the battery: $(cat "$tmp/err")"
+        ideviceinfo -q com.apple.mobile.battery -x > "$tmp/level.plist" 2>/dev/null || true
+        ideviceinfo -x > "$tmp/device.plist" 2>/dev/null || true
+        if [ "${1:-}" = "--raw" ]; then cat "$tmp/gauge.plist"; exit 0; fi
+        python3 "$(dirname "$0")/diagnose.py" battery "$tmp"
+        ;;
+    panics)
+        # panics [count]: copies the kernel panic / reset reports and explains them (kept on the iPhone).
+        command -v idevicecrashreport >/dev/null || die "idevicecrashreport missing. Run: irisphone setup"
+        need_device
+        out="${IRISPHONE_DIAG_DIR:-$HOME/.cache/irisphone/crashes}"
+        mkdir -p "$out"
+        # -k: keep them on the iPhone, -e: extract, -f: only the panic-like files.
+        idevicecrashreport -k -e "$out" >/dev/null 2>&1 \
+            || die "could not copy the reports (is the iPhone unlocked and trusted? irisphone pair)"
+        python3 "$(dirname "$0")/diagnose.py" panics "$out" "${1:-10}"
+        ;;
     doctor)
         # Machine-readable: one key=value per line (parsed by irisphone.exe).
         load_swift_env
@@ -193,6 +221,6 @@ case "$cmd" in
         fi
         ;;
     *)
-        echo "Usage: irisphone.sh {doctor|install-swift|sdk-install <xip>|sdk-status|login|logout|auth-status|devices|pair|build <dir>|deploy <dir>|launch <id>|uninstall <id>|logs <process> [s]}"
+        echo "Usage: irisphone.sh {doctor|install-swift|sdk-install <xip>|sdk-status|login|logout|auth-status|devices|pair|build <dir>|deploy <dir>|launch <id>|uninstall <id>|logs <process> [s]|battery [--raw]|panics [count]}"
         ;;
 esac

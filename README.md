@@ -74,6 +74,8 @@ There is also a Claude Code plugin with an iOS skill:
 | `irisphone launch` / `uninstall` | Start or remove the app on the iPhone |
 | `irisphone login` / `logout` | Apple ID used to sign |
 | `irisphone devices` / `pair` | Connected iPhones / trust this computer |
+| `irisphone battery` | Battery health: max capacity, cycles, temperature, voltage, with a plain verdict |
+| `irisphone panics` | Why the iPhone crashed or restarted (kernel panic reports explained); detects recovery mode |
 | `irisphone config` | Settings: `bundle_prefix`, `distro`, `apple_id` |
 | `irisphone claude` | Register the MCP server in Claude Code |
 

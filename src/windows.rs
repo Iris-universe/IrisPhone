@@ -66,6 +66,29 @@ pub fn install_apple_devices() -> Result<bool> {
     Ok(status.success())
 }
 
+/// Apple USB product IDs of an iPhone that is not running iOS: recovery mode and DFU.
+const RECOVERY_PIDS: [(&str, &str); 2] = [("PID_1281", "recovery mode"), ("PID_1227", "DFU mode")];
+
+/// Recovery / DFU mode of a plugged-in iPhone ("support.apple.com/iphone/restore" on screen),
+/// seen through Windows' USB device list. libimobiledevice can't see it in this state.
+pub fn recovery_mode() -> Option<&'static str> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let out = powershell(
+        "Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | \
+         Where-Object { $_.InstanceId -match 'VID_05AC&PID_(1281|1227)' } | \
+         ForEach-Object { $_.InstanceId }",
+    )
+    .output()
+    .ok()?;
+    let ids = String::from_utf8_lossy(&out.stdout).to_uppercase();
+    RECOVERY_PIDS
+        .iter()
+        .find(|(pid, _)| ids.contains(pid))
+        .map(|(_, mode)| *mode)
+}
+
 /// True when Apple's usbmuxd service answers on 127.0.0.1:27015.
 pub fn mux_listening() -> bool {
     let addr: SocketAddr = ([127, 0, 0, 1], MUX_PORT).into();

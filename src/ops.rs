@@ -64,6 +64,49 @@ pub fn build(
     )
 }
 
+/// Explains a phone stuck in recovery/DFU mode, which no iOS tool can talk to.
+pub fn recovery_advice() -> Option<String> {
+    let mode = windows::recovery_mode()?;
+    Some(format!(
+        "The iPhone is plugged in but in {mode} (screen: support.apple.com/iphone/restore). \
+         iOS is not running, so it can't be diagnosed yet.\n\
+         1. Force restart: press and release Volume Up, then Volume Down, then hold the side button until the Apple logo.\n\
+         2. If it comes back to recovery: open the Apple Devices app, choose \"Update\" (reinstalls iOS and KEEPS your data). \
+         \"Restore\" erases everything.\n\
+         3. Once iOS is back, run `irisphone panics` to see why it crashed (a worn battery is a common cause), then `irisphone battery`."
+    ))
+}
+
+/// Battery health, cycles, temperature... (`raw`: the full gauge plist).
+pub fn battery(host: &Host, raw: bool) -> Result<Captured> {
+    diagnose(
+        host,
+        if raw {
+            vec!["battery", "--raw"]
+        } else {
+            vec!["battery"]
+        },
+    )
+}
+
+/// Kernel panic / reset reports copied from the iPhone, explained.
+pub fn panics(host: &Host, count: u32) -> Result<Captured> {
+    diagnose(host, vec!["panics".into(), count.to_string()])
+}
+
+fn diagnose<S: AsRef<str>>(host: &Host, args: Vec<S>) -> Result<Captured> {
+    if let Some(msg) = recovery_advice() {
+        return Ok(Captured {
+            code: 1,
+            output: msg,
+            timed_out: false,
+        });
+    }
+    ensure_usb(host)?;
+    let args: Vec<&str> = args.iter().map(|s| s.as_ref()).collect();
+    host.capture(&args, Some(Duration::from_secs(180)))
+}
+
 /// Builds, installs and launches on the iPhone, capturing the output (MCP).
 pub fn run_captured(
     host: &Host,

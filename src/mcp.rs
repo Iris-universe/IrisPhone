@@ -102,6 +102,18 @@ fn tools() -> Value {
             "annotations": {"destructiveHint": true}
         },
         {
+            "name": "irisphone_battery",
+            "description": "Battery diagnosis of the iPhone connected by USB: health (max capacity vs design), charge cycles, temperature, voltage, current, with a plain-language verdict. Also detects an iPhone stuck in recovery mode.",
+            "inputSchema": {"type": "object", "properties": {"raw": {"type": "boolean", "description": "Return the full battery gauge plist instead of the summary."}}},
+            "annotations": {"readOnlyHint": true}
+        },
+        {
+            "name": "irisphone_panics",
+            "description": "Why the iPhone crashed, restarted or went into recovery: copies its kernel panic reports (they stay on the phone) and explains the likely cause (battery, missing sensor, overheating, watchdog...).",
+            "inputSchema": {"type": "object", "properties": {"count": {"type": "integer", "description": "Reports to list, most recent first (default 10)."}}},
+            "annotations": {"readOnlyHint": true}
+        },
+        {
             "name": "irisphone_devices",
             "description": "List iPhones/iPads connected by USB.",
             "inputSchema": {"type": "object", "properties": {}},
@@ -362,7 +374,25 @@ fn call(name: &str, args: &Value) -> Result<(String, bool)> {
                 ok,
             ))
         }
+        "irisphone_battery" => {
+            let c = ops::battery(&host, arg_bool(args, "raw"))?;
+            let ok = c.ok();
+            Ok((c.output, ok))
+        }
+        "irisphone_panics" => {
+            let count = args
+                .get("count")
+                .and_then(Value::as_u64)
+                .unwrap_or(10)
+                .clamp(1, 200) as u32;
+            let c = ops::panics(&host, count)?;
+            let ok = c.ok();
+            Ok((c.output, ok))
+        }
         "irisphone_devices" => {
+            if let Some(msg) = ops::recovery_advice() {
+                return Ok((msg, false));
+            }
             ops::ensure_usb(&host)?;
             let c = host.capture(&["devices"], Some(Duration::from_secs(60)))?;
             let ok = c.ok();

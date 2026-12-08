@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 const MAIN_SCRIPT: &str = include_str!("../scripts/irisphone.sh");
 const ROOT_SCRIPT: &str = include_str!("../scripts/root-setup.sh");
+/// Battery / panic report analysis, called by irisphone.sh (`battery`, `panics`).
+const DIAG_SCRIPT: &str = include_str!("../scripts/diagnose.py");
 
 #[derive(Debug, Clone)]
 pub enum Host {
@@ -59,6 +61,7 @@ impl Host {
 
     /// Command running the main script with `args`, as the default Linux user.
     pub fn script(&self, args: &[String]) -> Result<Command> {
+        materialize("diagnose.py", DIAG_SCRIPT)?;
         let script = self.linux_path(&materialize("irisphone.sh", MAIN_SCRIPT)?)?;
         Ok(self.bash(&script, args, false))
     }
