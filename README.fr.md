@@ -33,6 +33,18 @@ irisphone run            # compile, signe, installe et lance l'app sur l'iPhone
 Seulement la première fois, sur l'iPhone : **Réglages > Général > VPN et gestion de l'appareil** > ton Apple ID
 > **Faire confiance**, puis **Réglages > Confidentialité et sécurité > Mode développeur** > activé.
 
+## Diagnostic de l'iPhone
+
+Sans app à installer, iPhone branché en USB :
+
+```
+irisphone battery   # santé (capacité max), cycles, température, tension, avec un verdict
+irisphone panics    # pourquoi il a planté ou redémarré : rapports de panic expliqués
+```
+
+Si l'iPhone affiche `support.apple.com/iphone/restore` (mode de récupération), les deux commandes le
+détectent et disent quoi faire (redémarrage forcé, puis « Mettre à jour » dans Apple Devices, qui garde les données).
+
 ## Avec Claude Code
 
 Chaque projet créé par `irisphone new` contient un `CLAUDE.md` (ce qui marche et ce qui ne marche pas sans
